@@ -1,0 +1,101 @@
+import sys
+import ctypes
+import time
+
+from PIL import Image
+
+import os
+sys.path.append(os.path.dirname(_file__) + "/../giev_common")
+import pygigev
+from pygigev import GevPixelFormats as  GPF
+
+def ipAddr_from_string(s):
+    "Convert dotted IPv4 address to integer."
+    return reduce(lambda a, b: a << 8 | b, map(int, s.split(".")))
+
+
+def ipAddr_to_string(ip):
+    "Convert 32-bit integer to dotted IPv4 address."
+    return ".".join(map(lambda n: str(ip >> n & 0xFF), [24, 16, 8, 0]))
+
+def YUV422_Decoder(im_size, buffer, format):
+    """Decode the buffer which is in YUV422 format.
+    Parameters:
+        im_size [in] imagesize (width,height)
+        buffer [in]  buffer which contain yuv data
+        format [in]  the position of each componants of UYVY, YUYV etc.
+    Returns:
+        Pillow image in YCbCr mode."""
+
+    y = []
+    cb = []
+    cr = []
+
+    for ptr in range(0, len(buffer), 4):
+        # According to the format, assign values to each componant
+        # It could be UYVY or YUYV
+        U0 = buffer[ptr + format["U0"]]
+        Y0 = buffer[ptr + format["Y0"]]
+        V0 = buffer[ptr + format["V0"]]
+        Y1 = buffer[ptr + format["Y1"]]
+
+        # upsampling
+        # pixel n+0
+        y.append(Y0)
+        cb.append(U0)
+        cr.append(V0)
+
+        # pixel n+1
+        y.append(Y1)
+        cb.append(U0)
+        crpend(V0)
+
+    y = Image.frombuffer("L", im_size, bytes(y), "raw", "L", 0, 1)
+    cb = Image.frombuffer("L", im_size, bytes(cb), "raw", "L", 0, 1)
+    cr = Image.frombuffer("L", im_size, bytes(cr), "raw", "L", 0, 1)
+
+    im = Image.merge("YCbCr", (y, cb, cr))
+
+    return im
+
+
+def YUV422_UYVY_Decoder(im_size, buffer):
+    """The wrapper of YUV422_Decoder()
+    Parameters:
+        im_size [in] imagesize (width,height)
+        buffer [in]  buffer which contain yuv data
+    Returns:
+        Pillow image in YCbCr mode.
+    Notes:
+        UYVY Images are stored top-down, so the upper left pixel starts at byte 0.
+        Each 4 bytes represent the color for 2 neighboring pixels:
+        [ U0 | Y0 | V0 | Y1 ]
+        Y0 is the brightness of pixel 0, Y1 the brightness of pixel 1.
+        U0 and V0 is the color of both pixels."""
+
+    # First byte is U0, Second byte is Y0, etc.
+    format = {"U0": 0, "Y0": 1, "V0": 2, "Y1": 3}
+    im = YUV422_Decoder(im_size, buffer, format)
+
+    return im
+
+
+def YUV422_YUYV_Decoder(im_size, buffer):
+    """The wrapper of YUV422_Decoder()
+    Parameters:
+        im_size [in] imagesize (width,height)
+        buffer [in]  buffer which contain yuv data
+    Returns:
+        Pillow image in YCbCr mode.
+    Notes:
+        YUYV Images are stored top-down, so the upper left pixel starts at byte 0.
+        Each 4 bytes represent the color for 2 neighboring pixels:
+        [ Y0 | U0 | Y1 | V0 ]
+        Y0 is the brightness of pixel 0, Y1 the brightness of pixel 1.
+        U0 and V0 is the color of both pixels."""
+
+    # First byte is Y0, Second byte is U0, etc.
+    format = {"Y0": 0, "U0": 1, "Y1": 2, "V0": 3}
+    im = YUV422_Decoder(im_size, buffer, format)
+
+    return im
